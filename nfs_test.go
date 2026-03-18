@@ -302,6 +302,33 @@ func TestNFSHandles(t *testing.T) {
 	}
 }
 
+func TestNFSReadCacheEmptyFileAccounting(t *testing.T) {
+	gitCacheDir := testGitDir(t)
+	nh := testNFSHandler(t, gitCacheDir)
+
+	nh.fs.FileCacheSize = 1
+
+	for i := 0; i < 3; i++ {
+		nh.fs.setReadCache(handle{}, nil, nil) // empty file
+	}
+
+	if got := nh.fs.blobCache.Size(); got != 0 {
+		t.Fatalf("blob cache size = %d; want 0 for empty file blobs", got)
+	}
+
+	if got := nh.fs.MetricBlobEntrySize.Value(); got != 0 {
+		t.Fatalf("MetricBlobEntrySize = %d; want 0 for empty file blobs", got)
+	}
+
+	if got := nh.fs.entCache.Len(); got != 0 {
+		t.Fatalf("entCache length = %d after caching empty files; want 0", got)
+	}
+
+	if got := nh.fs.MetricFileEntryCount.Value(); got != 0 {
+		t.Fatalf("MetricFileEntryCount = %d after caching empty files; want 0", got)
+	}
+}
+
 var (
 	handleOnce sync.Once
 	handlePath string

@@ -591,11 +591,6 @@ func (fs *FS) decrBlobCountLocked(h blobHash) {
 }
 
 func (fs *FS) setReadCache(h handle, attr *nfs.FileAttribute, contents []byte) {
-	ent := &readCacheEntry{
-		attr:     attr,
-		blobHash: sha256.Sum256(contents),
-	}
-
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 
@@ -617,6 +612,18 @@ func (fs *FS) setReadCache(h handle, attr *nfs.FileAttribute, contents []byte) {
 	if was, ok := fs.entCache.PeekOk(h); ok {
 		fs.decrBlobCountLocked(was.blobHash)
 	}
+
+	// Empty contents contribute 0 to blobCache size accounting.
+	// Since eviction is driven by blob bytes, caching empty files can grow entCache
+	// without triggering eviction. Skip caching empty files.
+	if len(contents) == 0 {
+		return
+	}
+
+	ent := &readCacheEntry{
+		attr:     attr,
+		blobHash: sha256.Sum256(contents),
+	}
 	fs.entCache.Set(h, ent)
 
 	fs.blobCount[ent.blobHash]++
@@ -626,8 +633,8 @@ func (fs *FS) setReadCache(h handle, attr *nfs.FileAttribute, contents []byte) {
 	// If we're over our max size, keep looping deleting old entries until we
 	// remove enough blobs. Some entries (if they share a blob) won't end up
 	// deleting a blob and will only delete a entCache entry.
-	max := fs.GetFileCacheSize()
-	for fs.blobCache.Size() > max {
+	maxSize := fs.GetFileCacheSize()
+	for fs.blobCache.Size() > maxSize {
 		_, v, ok := fs.entCache.DeleteOldest()
 		if !ok {
 			break
